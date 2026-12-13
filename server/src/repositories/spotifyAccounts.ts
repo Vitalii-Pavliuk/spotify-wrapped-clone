@@ -1,0 +1,86 @@
+import { pool } from "../db/pool.js";
+import type { SpotifyProfile, SpotifyTokenResponse } from "../services/spotify.js";
+
+export async function saveSpotifyConnection(
+  profile: SpotifyProfile,
+  tokens: SpotifyTokenResponse
+): Promise<string> {
+  if (!profile.account_id) {
+    throw new Error("Spotify profile has no account_id");
+  }
+
+  const avatarUrl = profile.images[0]?.url ?? null;
+  const scopes = tokens.scope.split(" ");
+  const expiresAt = new Date(Date.now() + tokens.expires_in * 1000);
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const existing = await client.query<{ user_id: string }>(
+      "SELECT user_id FROM spotify_accounts WHERE spotify_account_id = $1",
+      [profile.account_id]
+    );
+    const existingAccount = existing.rows[0];
+
+    let userId: string;
+
+    if (existingAccount) {
+      userId = existingAccount.user_id;
+
+      await client.query(
+        `UPDATE users
+         SET display_name = $1, avatar_url = $2, updated_at = NOW()
+         WHERE id = $3`,
+        [profile.display_name, avatarUrl, userId]
+      );
+
+      await client.query(
+        `UPDATE spotify_accounts
+         SET spotify_user_id = $1,
+             access_token = $2,
+             access_token_expires_at = $3,
+             refresh_token = $4,
+             scopes = $5,
+             authorized_at = NOW(),
+             needs_reauth = FALSE,
+             updated_at = NOW()
+         WHERE user_id = $6`,
+        [profile.id, tokens.access_token, expiresAt, tokens.refresh_token, scopes, userId]
+      );
+    } else {
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO users (display_name, avatar_url)
+         VALUES ($1, $2)
+         RETURNING id`,
+        [profile.display_name, avatarUrl]
+      );
+      const newUser = inserted.rows[0];
+
+      if (!newUser) {
+        throw new Error("Failed to create user");
+      }
+
+      userId = newUser.id;
+
+      await client.query(
+        `INSERT INTO spotify_accounts (
+           user_id, spotify_account_id, spotify_user_id,
+           access_token, access_token_expires_at, refresh_token,
+           scopes, authorized_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+        [userId, profile.account_id, profile.id, tokens.access_token, expiresAt, tokens.refresh_token, scopes]
+      );
+    }
+
+    await client.query("COMMIT");
+    return userId;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
