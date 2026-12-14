@@ -3,7 +3,7 @@ import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import { exchangeCodeForTokens, getCurrentUserProfile } from "../services/spotify.js";
 import { saveSpotifyConnection } from "../repositories/spotifyAccounts.js";
-import { createSession } from "../repositories/sessions.js";
+import { createSession, deleteSession, findUserBySession } from "../repositories/sessions.js";
 
 
 const router = Router();
@@ -104,5 +104,47 @@ router.get("/callback", async (req, res) => {
     res.status(502).json({ message: "Failed to connect Spotify account" });
   }
 });
+
+router.get("/me", async (req, res) => {
+  const sessionId: string | undefined = req.cookies?.session_id;
+
+  if (!sessionId) {
+    res.status(401).json({ message: "Not authenticated" });
+    return;
+  }
+
+  try {
+    const user = await findUserBySession(sessionId);
+
+    if (!user) {
+      res.clearCookie("session_id", { path: "/" });
+      res.status(401).json({ message: "Not authenticated" });
+      return;
+    }
+
+    res.json({ user });
+  } catch (error) {
+    console.error("Failed to load current user:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  const sessionId: string | undefined = req.cookies?.session_id;
+
+  res.clearCookie("session_id", { path: "/" });
+
+  try {
+    if (sessionId) {
+      await deleteSession(sessionId);
+    }
+
+    res.status(204).end();
+  } catch (error) {
+    console.error("Failed to log out:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
 
 export default router;
