@@ -78,7 +78,12 @@ export async function saveSpotifyConnection(
     await client.query("COMMIT");
     return userId;
   } catch (error) {
-    await client.query("ROLLBACK");
+    // На обірваному з'єднанні ROLLBACK теж впаде; не даємо йому сховати справжню причину.
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Rollback failed:", rollbackError);
+    }
     throw error;
   } finally {
     client.release();

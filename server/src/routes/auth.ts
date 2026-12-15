@@ -55,6 +55,7 @@ router.get("/login", (_req, res) => {
 router.get("/callback", async (req, res) => {
   const { code, state, error } = req.query;
   const storedState: string | undefined = req.cookies?.spotify_oauth_state;
+  const previousSessionId: string | undefined = req.cookies?.session_id;
 
   res.clearCookie("spotify_oauth_state", { path: "/api/auth" });
 
@@ -81,6 +82,13 @@ router.get("/callback", async (req, res) => {
     const tokens = await exchangeCodeForTokens(code, REDIRECT_URI);   // 6–7: code → токени
     const profile = await getCurrentUserProfile(tokens.access_token); // 8–9: профіль
     const userId = await saveSpotifyConnection(profile, tokens);      // запис у БД
+
+    // Стара сесія цього браузера більше не потрібна: видаляємо її до створення нової,
+    // щоб у разі помилки не лишилося сесії, про яку браузер не знає.
+    if (previousSessionId) {
+      await deleteSession(previousSessionId);
+    }
+
     const session = await createSession(userId);                      // наша сесія
 
     res.cookie("session_id", session.id, {
@@ -132,13 +140,14 @@ router.get("/me", async (req, res) => {
 router.post("/logout", async (req, res) => {
   const sessionId: string | undefined = req.cookies?.session_id;
 
-  res.clearCookie("session_id", { path: "/" });
-
   try {
     if (sessionId) {
       await deleteSession(sessionId);
     }
 
+    // Cookie прибираємо лише після видалення сесії з БД: інакше при помилці
+    // браузер втратить id і не зможе повторити logout.
+    res.clearCookie("session_id", { path: "/" });
     res.status(204).end();
   } catch (error) {
     console.error("Failed to log out:", error);

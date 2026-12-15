@@ -42,7 +42,11 @@ async function migrate() {
         await client.query("COMMIT");
         console.log(`applied  ${file}`);
       } catch (error) {
-        await client.query("ROLLBACK");
+        try {
+          await client.query("ROLLBACK");
+        } catch (rollbackError) {
+          console.error("Rollback failed:", rollbackError);
+        }
         console.error(`Migration ${file} failed`);
         throw error;
       }
