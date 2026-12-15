@@ -9,12 +9,35 @@ export interface SpotifyTokenResponse {
   refresh_token: string;
 }
 
+export type SpotifyRefreshResponse = Omit<
+  SpotifyTokenResponse,
+  "refresh_token"
+> & {
+  refresh_token?: string;
+};
+
 export interface SpotifyProfile {
   id: string;
   account_id?: string;
   display_name: string | null;
   images: { url: string; height: number | null; width: number | null }[];
   external_urls: { spotify: string };
+}
+
+export class SpotifyReauthRequiredError extends Error {
+  constructor(message = "Spotify authorization must be renewed") {
+    super(message);
+    this.name = "SpotifyReauthRequiredError";
+  }
+}
+
+function isInvalidGrant(text: string): boolean {
+  try {
+    const body = JSON.parse(text) as { error?: string };
+    return body.error === "invalid_grant";
+  } catch {
+    return false;
+  }
 }
 
 function getClientCredentials() {
@@ -28,14 +51,14 @@ function getClientCredentials() {
   return { clientId, clientSecret };
 }
 
-
-
 export async function exchangeCodeForTokens(
   code: string,
-  redirectUri: string
+  redirectUri: string,
 ): Promise<SpotifyTokenResponse> {
   const { clientId, clientSecret } = getClientCredentials();
-  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString(
+    "base64",
+  );
 
   const response = await fetch(TOKEN_URL, {
     method: "POST",
@@ -52,21 +75,61 @@ export async function exchangeCodeForTokens(
 
   if (!response.ok) {
     const details = await response.text();
-    throw new Error(`Spotify token request failed: ${response.status} ${details}`);
+    throw new Error(
+      `Spotify token request failed: ${response.status} ${details}`,
+    );
   }
 
   return (await response.json()) as SpotifyTokenResponse;
 }
 
-export async function getCurrentUserProfile(accessToken: string): Promise<SpotifyProfile> {
+export async function getCurrentUserProfile(
+  accessToken: string,
+): Promise<SpotifyProfile> {
   const response = await fetch(`${API_BASE_URL}/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
   if (!response.ok) {
     const details = await response.text();
-    throw new Error(`Spotify profile request failed: ${response.status} ${details}`);
+    throw new Error(
+      `Spotify profile request failed: ${response.status} ${details}`,
+    );
   }
 
   return (await response.json()) as SpotifyProfile;
+}
+
+export async function refreshAccessToken(
+  refreshToken: string,
+): Promise<SpotifyRefreshResponse> {
+  const { clientId, clientSecret } = getClientCredentials();
+  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString(
+    "base64",
+  );
+
+  const response = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    }),
+  });
+
+  if (!response.ok) {
+    const details = await response.text();
+
+    if (isInvalidGrant(details)) {
+      throw new SpotifyReauthRequiredError();
+    }
+    throw new Error(
+      `Spotify token refresh failed: ${response.status} ${details}`,
+    );
+  }
+
+  return (await response.json()) as SpotifyRefreshResponse;
 }
