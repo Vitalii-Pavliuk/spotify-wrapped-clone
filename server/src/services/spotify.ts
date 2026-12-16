@@ -24,6 +24,21 @@ export interface SpotifyProfile {
   external_urls: { spotify: string };
 }
 
+export interface SpotifyPlayHistoryItem {
+  played_at: string;
+  track: {
+    id: string | null;
+    name: string;
+    duration_ms: number;
+    artists: { id: string | null; name: string }[];
+    album: {
+      id: string | null;
+      name: string;
+      images: { url: string }[];
+    };
+  };
+}
+
 export class SpotifyReauthRequiredError extends Error {
   constructor(message = "Spotify authorization must be renewed") {
     super(message);
@@ -132,4 +147,26 @@ export async function refreshAccessToken(
   }
 
   return (await response.json()) as SpotifyRefreshResponse;
+}
+
+export async function getRecentlyPlayed(
+  accessToken: string,
+): Promise<SpotifyPlayHistoryItem[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/me/player/recently-played?limit=50`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response.text();
+    throw new Error(
+      `Spotify recently played request failed: ${response.status} ${details}`,
+    );
+  }
+
+  // Spotify повертає об'єкт-обгортку, а самі прослуховування лежать у полі items.
+  const body = (await response.json()) as { items: SpotifyPlayHistoryItem[] };
+  return body.items;
 }
