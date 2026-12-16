@@ -169,3 +169,19 @@ export async function markNeedsReauth(userId: string): Promise<void> {
     [userId],
   );
 }
+
+export async function findAccountsDueForSync(
+  intervalMinutes: number,
+): Promise<string[]> {
+  const { rows } = await pool.query<{
+    user_id: string;
+  }>(
+    `SELECT user_id 
+     FROM spotify_accounts 
+     WHERE needs_reauth = FALSE 
+     AND (last_synced_at IS NULL OR last_synced_at < NOW() - make_interval(mins => $1));`,
+    [intervalMinutes],
+  );
+
+  return rows.map((row) => row.user_id);
+}

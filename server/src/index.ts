@@ -2,7 +2,7 @@ import express from "express";
 import dbRouter from "./routes/db.js";
 import authRouter from "./routes/auth.js";
 import cookieParser from "cookie-parser";
-
+import { startHistoryCollector } from "./jobs/historyCollector.js";
 
 const app = express();
 
@@ -21,4 +21,5 @@ app.listen(PORT, "127.0.0.1", (error) => {
   }
 
   console.log(`Server running on http://127.0.0.1:${PORT}`);
+  startHistoryCollector();
 });

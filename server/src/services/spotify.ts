@@ -46,6 +46,13 @@ export class SpotifyReauthRequiredError extends Error {
   }
 }
 
+export class SpotifyRateLimitError extends Error {
+  constructor(message = "Too many requests to Spotify") {
+    super(message);
+    this.name = "SpotifyRateLimitError";
+  }
+}
+
 function isInvalidGrant(text: string): boolean {
   try {
     const body = JSON.parse(text) as { error?: string };
@@ -161,6 +168,12 @@ export async function getRecentlyPlayed(
 
   if (!response.ok) {
     const details = await response.text();
+
+    if (response.status === 429) {
+      throw new SpotifyRateLimitError(
+        `Spotify rate limit exceeded: 429 ${details}`,
+      );
+    }
     throw new Error(
       `Spotify recently played request failed: ${response.status} ${details}`,
     );
