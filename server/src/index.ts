@@ -1,8 +1,11 @@
 import express from "express";
 import dbRouter from "./routes/db.js";
 import authRouter from "./routes/auth.js";
+import historyRouter from "./routes/history.js";
 import cookieParser from "cookie-parser";
 import { startHistoryCollector } from "./jobs/historyCollector.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+import { requireAuth } from "./middleware/requireAuth.js";
 
 const app = express();
 
@@ -12,6 +15,10 @@ app.use(cookieParser());
 app.use("/api", dbRouter);
 
 app.use("/api/auth", authRouter);
+
+app.use("/api/history", requireAuth, historyRouter);
+
+app.use(errorHandler);
 
 const PORT = Number(process.env.PORT) || 3000;
 

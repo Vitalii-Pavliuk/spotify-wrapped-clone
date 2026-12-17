@@ -3,7 +3,8 @@ import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import { exchangeCodeForTokens, getCurrentUserProfile } from "../services/spotify.js";
 import { saveSpotifyConnection } from "../repositories/spotifyAccounts.js";
-import { createSession, deleteSession, findUserBySession } from "../repositories/sessions.js";
+import { createSession, deleteSession } from "../repositories/sessions.js";
+import { requireAuth } from "../middleware/requireAuth.js";
 
 
 const router = Router();
@@ -47,7 +48,7 @@ router.get("/login", (_req, res) => {
   authUrl.searchParams.set("scope", SCOPES.join(" "));
   authUrl.searchParams.set("state", state);
 
-  authUrl.searchParams.set("show_dialog", "true"); // тимчаово
+  authUrl.searchParams.set("show_dialog", "true");
 
   res.redirect(authUrl.toString());
 });
@@ -79,12 +80,10 @@ router.get("/callback", async (req, res) => {
     return;
   }
   try {
-    const tokens = await exchangeCodeForTokens(code, REDIRECT_URI);   // 6–7: code → токени
-    const profile = await getCurrentUserProfile(tokens.access_token); // 8–9: профіль
-    const userId = await saveSpotifyConnection(profile, tokens);      // запис у БД
+    const tokens = await exchangeCodeForTokens(code, REDIRECT_URI); 
+    const profile = await getCurrentUserProfile(tokens.access_token); 
+    const userId = await saveSpotifyConnection(profile, tokens);    
 
-    // Стара сесія цього браузера більше не потрібна: видаляємо її до створення нової,
-    // щоб у разі помилки не лишилося сесії, про яку браузер не знає.
     if (previousSessionId) {
       await deleteSession(previousSessionId);
     }
@@ -113,28 +112,8 @@ router.get("/callback", async (req, res) => {
   }
 });
 
-router.get("/me", async (req, res) => {
-  const sessionId: string | undefined = req.cookies?.session_id;
-
-  if (!sessionId) {
-    res.status(401).json({ message: "Not authenticated" });
-    return;
-  }
-
-  try {
-    const user = await findUserBySession(sessionId);
-
-    if (!user) {
-      res.clearCookie("session_id", { path: "/" });
-      res.status(401).json({ message: "Not authenticated" });
-      return;
-    }
-
-    res.json({ user });
-  } catch (error) {
-    console.error("Failed to load current user:", error);
-    res.status(500).json({ message: "Internal server error" });
-  }
+router.get("/me", requireAuth, (_req, res) => {
+  res.json({ user: res.locals.user });
 });
 
 router.post("/logout", async (req, res) => {
@@ -144,9 +123,6 @@ router.post("/logout", async (req, res) => {
     if (sessionId) {
       await deleteSession(sessionId);
     }
-
-    // Cookie прибираємо лише після видалення сесії з БД: інакше при помилці
-    // браузер втратить id і не зможе повторити logout.
     res.clearCookie("session_id", { path: "/" });
     res.status(204).end();
   } catch (error) {

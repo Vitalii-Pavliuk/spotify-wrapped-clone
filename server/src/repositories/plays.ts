@@ -102,3 +102,51 @@ export async function saveRecentPlays(
     client.release();
   }
 }
+
+export interface HistoryItem {
+  playedAt: Date;
+  trackId: string;
+  trackName: string;
+  durationMs: number;
+  albumName: string;
+  imageUrl: string | null;
+  artists: string[];
+}
+
+export async function findPlays(
+  userId: string,
+  limit: number,
+  before: Date | null,
+): Promise<HistoryItem[]> {
+  const result = await pool.query<HistoryItem>(
+    `
+    SELECT
+      p.played_at AS "playedAt",
+      t.spotify_id AS "trackId",
+      t.name AS "trackName",
+      t.duration_ms AS "durationMs",
+      al.name AS "albumName",
+      al.image_url AS "imageUrl",
+
+      COALESCE((
+        SELECT json_agg(a.name ORDER BY ta.position)
+        FROM track_artists ta
+        JOIN artists a ON a.id = ta.artist_id
+        WHERE ta.track_id = t.id
+      ), '[]') AS artists
+
+    FROM plays p
+    JOIN tracks t ON t.id = p.track_id
+    JOIN albums al ON al.id = t.album_id
+
+    WHERE p.user_id = $1
+      AND ($2::timestamptz IS NULL OR p.played_at < $2)
+
+    ORDER BY p.played_at DESC
+    LIMIT $3
+    `,
+    [userId, before, limit]
+  );
+
+  return result.rows;
+}
