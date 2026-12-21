@@ -1,16 +1,18 @@
-
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
-import { exchangeCodeForTokens, getCurrentUserProfile } from "../services/spotify.js";
+import {
+  exchangeCodeForTokens,
+  getCurrentUserProfile,
+} from "../services/spotify.js";
 import { saveSpotifyConnection } from "../repositories/spotifyAccounts.js";
 import { createSession, deleteSession } from "../repositories/sessions.js";
 import { requireAuth } from "../middleware/requireAuth.js";
-
 
 const router = Router();
 
 const CLIENT_ID = process.env.SPOTIFY_CLIENT_ID;
 const REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI;
+const CLIENT_URL = process.env.CLIENT_URL ?? "http://127.0.0.1:5173";
 
 const SCOPES = [
   "user-read-private",
@@ -27,7 +29,6 @@ router.get("/login", (_req, res) => {
     return;
   }
 
-
   const state = randomBytes(32).toString("hex");
 
   res.cookie("spotify_oauth_state", state, {
@@ -38,9 +39,7 @@ router.get("/login", (_req, res) => {
     path: "/api/auth",
   });
 
-  const authUrl = new URL(
-    "https://accounts.spotify.com/authorize"
-  );
+  const authUrl = new URL("https://accounts.spotify.com/authorize");
 
   authUrl.searchParams.set("client_id", CLIENT_ID);
   authUrl.searchParams.set("response_type", "code");
@@ -48,7 +47,7 @@ router.get("/login", (_req, res) => {
   authUrl.searchParams.set("scope", SCOPES.join(" "));
   authUrl.searchParams.set("state", state);
 
-  authUrl.searchParams.set("show_dialog", "true");
+  // authUrl.searchParams.set("show_dialog", "true");
 
   res.redirect(authUrl.toString());
 });
@@ -61,12 +60,12 @@ router.get("/callback", async (req, res) => {
   res.clearCookie("spotify_oauth_state", { path: "/api/auth" });
 
   if (typeof state !== "string" || !storedState || state !== storedState) {
-    res.status(400).json({ message: "Invalid OAuth state" });
+    res.redirect(`${CLIENT_URL}/?error=state`);
     return;
   }
 
   if (typeof error === "string") {
-    res.status(400).json({ message: "Spotify authorization was denied", error });
+    res.redirect(`${CLIENT_URL}/?error=denied`);
     return;
   }
 
@@ -76,19 +75,21 @@ router.get("/callback", async (req, res) => {
   }
 
   if (!REDIRECT_URI) {
-    res.status(500).json({ message: "Spotify environment variables are missing" });
+    res
+      .status(500)
+      .json({ message: "Spotify environment variables are missing" });
     return;
   }
   try {
-    const tokens = await exchangeCodeForTokens(code, REDIRECT_URI); 
-    const profile = await getCurrentUserProfile(tokens.access_token); 
-    const userId = await saveSpotifyConnection(profile, tokens);    
+    const tokens = await exchangeCodeForTokens(code, REDIRECT_URI);
+    const profile = await getCurrentUserProfile(tokens.access_token);
+    const userId = await saveSpotifyConnection(profile, tokens);
 
     if (previousSessionId) {
       await deleteSession(previousSessionId);
     }
 
-    const session = await createSession(userId);                      // наша сесія
+    const session = await createSession(userId); 
 
     res.cookie("session_id", session.id, {
       httpOnly: true,
@@ -97,18 +98,10 @@ router.get("/callback", async (req, res) => {
       path: "/",
       expires: session.expiresAt,
     });
-
-    res.json({
-      message: "Spotify connected",
-      userId,
-      profile: {
-        accountId: profile.account_id ?? null,
-        displayName: profile.display_name,
-      },
-    });
+    res.redirect(CLIENT_URL);
   } catch (error) {
     console.error("Spotify OAuth callback failed:", error);
-    res.status(502).json({ message: "Failed to connect Spotify account" });
+    res.redirect(`${CLIENT_URL}/?error=failed`);
   }
 });
 
@@ -130,6 +123,5 @@ router.post("/logout", async (req, res) => {
     res.status(500).json({ message: "Internal server error" });
   }
 });
-
 
 export default router;
