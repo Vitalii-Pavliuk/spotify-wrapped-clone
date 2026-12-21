@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import getUser, { type User } from "./api.ts";
 import LoginPage from "./pages/LoginPage.tsx";
+import HistoryPage from "./pages/HistoryPage.tsx";
+
 
 type UserState =
   | { status: "loading" }
@@ -31,7 +33,13 @@ function App() {
   if (state.status === "error")
     return <p>Something wrong</p>;
 
-  return <p>{state.user.displayName}</p>;
+  return(
+    <>
+     <p>{state.user.displayName}</p>
+     <HistoryPage/>
+     
+     </>
+  );
 }
 
 export default App;
