@@ -2,6 +2,7 @@ import express from "express";
 import dbRouter from "./routes/db.js";
 import authRouter from "./routes/auth.js";
 import historyRouter from "./routes/history.js";
+import overviewRouter from "./routes/overview.js";
 import cookieParser from "cookie-parser";
 import { startHistoryCollector } from "./jobs/historyCollector.js";
 import { errorHandler } from "./middleware/errorHandler.js";
@@ -17,6 +18,8 @@ app.use("/api", dbRouter);
 app.use("/api/auth", authRouter);
 
 app.use("/api/history", requireAuth, historyRouter);
+
+app.use("/api/overview", requireAuth, overviewRouter);
 
 app.use(errorHandler);
 
