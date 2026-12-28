@@ -1,6 +1,8 @@
 import { Router } from "express";
 import {
+  getMinutesByDay,
   getOverviewTotals,
+  getPlaysByHour,
   getTopArtists,
   getTopTracks,
 } from "../repositories/stats.js";
@@ -10,6 +12,8 @@ const router = Router();
 const TOP_LIMIT = 5;
 const INVALID_PERIOD_MESSAGE =
   "from and to must be valid ISO dates, from earlier than to";
+const INVALID_TIME_ZONE_MESSAGE =
+  "tz must be an IANA time zone like Europe/Kyiv";
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== "string") {
@@ -36,6 +40,18 @@ function parsePeriod(
   }
 
   return { from, to };
+}
+
+function parseTimeZone(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[A-Za-z]/.test(value)) {
+    return null;
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return value;
+  } catch {
+    return null;
+  }
 }
 
 router.get("/", async (req, res) => {
@@ -67,6 +83,29 @@ router.get("/tops", async (req, res) => {
   ]);
 
   res.json({ artists, tracks });
+});
+
+router.get("/activity", async (req, res) => {
+  const user = res.locals.user as SessionUser;
+
+  const period = parsePeriod(req.query.from, req.query.to);
+  if (!period) {
+    res.status(400).json({ message: INVALID_PERIOD_MESSAGE });
+    return;
+  }
+
+  const timeZone = parseTimeZone(req.query.tz);
+  if (!timeZone) {
+    res.status(400).json({ message: INVALID_TIME_ZONE_MESSAGE });
+    return;
+  }
+
+  const [days, hours] = await Promise.all([
+    getMinutesByDay(user.id, period.from, period.to, timeZone),
+    getPlaysByHour(user.id, period.from, period.to, timeZone),
+  ]);
+
+  res.json({ days, hours });
 });
 
 export default router;

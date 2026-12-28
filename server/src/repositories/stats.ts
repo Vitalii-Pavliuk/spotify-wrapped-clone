@@ -18,6 +18,17 @@ export interface TopTrack {
   artists: string[];
   plays: number;
 }
+
+export interface DayMinutes {
+  date: string;
+  minutes: number;
+}
+
+export interface HourPlays {
+  hour: number;
+  plays: number;
+}
+
 export async function getOverviewTotals(
   userId: string,
   from: Date,
@@ -105,6 +116,69 @@ GROUP BY t.id, al.id
 ORDER BY "plays" DESC, MAX(p.played_at) DESC
 LIMIT $4`,
     [userId, from, to, limit],
+  );
+
+  return result.rows;
+}
+
+export async function getMinutesByDay(
+  userId: string,
+  from: Date,
+  to: Date,
+  timeZone: string,
+): Promise<DayMinutes[]> {
+  const result = await pool.query<DayMinutes>(
+    `WITH per_day AS (
+  SELECT
+    (p.played_at AT TIME ZONE $4)::date AS day,
+    SUM(t.duration_ms) AS ms
+  FROM plays p
+  JOIN tracks t ON t.id = p.track_id
+  WHERE p.user_id = $1
+    AND p.played_at >= $2
+    AND p.played_at < $3
+  GROUP BY 1
+)
+SELECT
+  to_char(d.day, 'YYYY-MM-DD') AS "date",
+  ROUND(COALESCE(pd.ms, 0) / 60000.0)::int AS "minutes"
+FROM generate_series(
+  date_trunc('day', $2::timestamptz AT TIME ZONE $4),
+  $3::timestamptz AT TIME ZONE $4 - interval '1 microsecond',
+  interval '1 day'
+) AS d(day)
+LEFT JOIN per_day pd ON pd.day = d.day::date
+ORDER BY d.day`,
+    [userId, from, to, timeZone],
+  );
+
+  return result.rows;
+}
+
+export async function getPlaysByHour(
+  userId: string,
+  from: Date,
+  to: Date,
+  timeZone: string,
+): Promise<HourPlays[]> {
+  const result = await pool.query<HourPlays>(
+    `WITH per_hour AS (
+  SELECT
+    EXTRACT(HOUR FROM p.played_at AT TIME ZONE $4)::int AS hour,
+    COUNT(*)::int AS plays
+  FROM plays p
+  WHERE p.user_id = $1
+    AND p.played_at >= $2
+    AND p.played_at < $3
+  GROUP BY 1
+)
+SELECT
+  h.hour AS "hour",
+  COALESCE(ph.plays, 0) AS "plays"
+FROM generate_series(0, 23) AS h(hour)
+LEFT JOIN per_hour ph ON ph.hour = h.hour
+ORDER BY h.hour`,
+    [userId, from, to, timeZone],
   );
 
   return result.rows;
