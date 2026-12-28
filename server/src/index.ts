@@ -21,6 +21,9 @@ app.use("/api/history", requireAuth, historyRouter);
 
 app.use("/api/overview", requireAuth, overviewRouter);
 
+app.use("/api/tops", requireAuth, overviewRouter);
+
+
 app.use(errorHandler);
 
 const PORT = Number(process.env.PORT) || 3000;

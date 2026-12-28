@@ -1,8 +1,15 @@
 import { Router } from "express";
-import { getOverviewTotals } from "../repositories/stats.js";
+import {
+  getOverviewTotals,
+  getTopArtists,
+  getTopTracks,
+} from "../repositories/stats.js";
 import type { SessionUser } from "../repositories/sessions.js";
 
 const router = Router();
+const TOP_LIMIT = 5;
+const INVALID_PERIOD_MESSAGE =
+  "from and to must be valid ISO dates, from earlier than to";
 
 function parseDate(value: unknown): Date | null {
   if (typeof value !== "string") {
@@ -13,27 +20,53 @@ function parseDate(value: unknown): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-router.get("/", async (req, res) => {
-  const user = res.locals.user as SessionUser;
-
-  const from = parseDate(req.query.from);
-  const to = parseDate(req.query.to);
+function parsePeriod(
+  fromValue: unknown,
+  toValue: unknown,
+): { from: Date; to: Date } | null {
+  const from = parseDate(fromValue);
+  const to = parseDate(toValue);
 
   if (!from || !to) {
-    res
-      .status(400)
-      .json({ message: "from and to must be valid ISO dates" });
-    return;
+    return null;
   }
 
   if (from.getTime() >= to.getTime()) {
-    res.status(400).json({ message: "from must be earlier than to" });
+    return null;
+  }
+
+  return { from, to };
+}
+
+router.get("/", async (req, res) => {
+  const user = res.locals.user as SessionUser;
+
+  const period = parsePeriod(req.query.from, req.query.to);
+  if (!period) {
+    res.status(400).json({ message: INVALID_PERIOD_MESSAGE });
     return;
   }
 
-  const totals = await getOverviewTotals(user.id, from, to);
+  const totals = await getOverviewTotals(user.id, period.from, period.to);
 
   res.json(totals);
+});
+
+router.get("/tops", async (req, res) => {
+  const user = res.locals.user as SessionUser;
+
+  const period = parsePeriod(req.query.from, req.query.to);
+  if (!period) {
+    res.status(400).json({ message: INVALID_PERIOD_MESSAGE });
+    return;
+  }
+
+  const [artists, tracks] = await Promise.all([
+    getTopArtists(user.id, period.from, period.to, TOP_LIMIT),
+    getTopTracks(user.id, period.from, period.to, TOP_LIMIT),
+  ]);
+
+  res.json({ artists, tracks });
 });
 
 export default router;
